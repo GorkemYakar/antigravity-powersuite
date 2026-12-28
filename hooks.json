@@ -1,0 +1,32 @@
+{
+  "quota-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python hooks/quota_guard_hook.py",
+        "timeout": 12
+      }
+    ]
+  },
+  "shutdown-telegram": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/shutdown_telegram_hook.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python hooks/shutdown_telegram_hook.py",
+        "timeout": 60
+      }
+    ]
+  }
+}

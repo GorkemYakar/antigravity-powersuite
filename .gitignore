@@ -1,0 +1,13 @@
+# Secrets & local runtime state
+hooks/shutdown_telegram_config.json
+hooks/.quota_cache.json
+hooks/.quota_guard_state.json
+*.env
+.env.*
+!.env.example
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db

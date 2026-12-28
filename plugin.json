@@ -1,0 +1,14 @@
+{
+  "name": "antigravity-powersuite",
+  "description": "Production-tested lifecycle hooks and automation suite for Google Antigravity: live Quota Guard with auto-checkpoint & resume timer, safe Shutdown-to-Telegram delivery, and autonomous Lazy-Graphify AST code graph.",
+  "version": "1.0.0",
+  "author": {
+    "name": "GorkemYakar",
+    "url": "https://github.com/GorkemYakar"
+  },
+  "homepage": "https://github.com/GorkemYakar/antigravity-powersuite",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GorkemYakar/antigravity-powersuite"
+  }
+}
