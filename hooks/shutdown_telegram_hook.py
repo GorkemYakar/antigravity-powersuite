@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
 """Antigravity Global Shutdown + Telegram Final-Message Hook.
 
-How it works across ALL projects & conversations (Antigravity App, CLI, IDE):
+Lifecycle:
 1. PreToolUse (matcher: "run_command"):
-   - Detects OS shutdown commands (`shutdown /s`, `shutdown -s`, `Stop-Computer`, `shutdown -h now`, `poweroff`).
-   - Queues shutdown for this conversationId in <TEMP>/agy_shutdown_pending_<convId>.json
-     and DENIES immediate premature execution so the model writes its complete final summary first.
-2. Stop (runs automatically the instant the model finishes its final response):
-   - If a pending shutdown marker exists for this conversationId:
-     - If terminationReason == "USER_CANCELED": clears marker, aborts shutdown.
-     - Otherwise:
-       a) Reads the UNTRUNCATED final assistant message from transcript_full.jsonl
-          (falling back to transcript.jsonl).
-       b) Sends the formatted final message directly to Telegram Bot API (sendMessage).
-       c) Optionally archives a JSON copy to any configured `archive_urls` endpoints.
-       d) Deletes the marker file.
-       e) Unless `dry_run` is enabled, triggers the OS shutdown cleanly.
+   - No-ops (`allow`) unless Telegram or webhook delivery is configured (prevents
+     surprises when the user installed the plugin without configuring this hook).
+   - Detects OS shutdown commands (`shutdown /s`, `shutdown -s`, `Stop-Computer`,
+     `shutdown -h`, `systemctl poweroff`, `poweroff`).
+   - Queues a shutdown marker in <TEMP>/agy_shutdown_pending_<convId>.json and denies
+     immediate execution so the model writes its complete final summary first.
+2. Stop (runs automatically when the turn finishes):
+   - If a pending marker exists:
+     - Aborts cleanly if `terminationReason == "USER_CANCELED"`.
+     - Reads the untruncated final assistant message from `transcript_full.jsonl`
+       (falling back to `transcript.jsonl`).
+     - Sends the formatted message to Telegram Bot API (`sendMessage`).
+     - Optionally POSTs a JSON archive to configured `archive_urls`.
+     - Unless `dry_run` is true, triggers OS shutdown cleanly.
 
-Configuration file:
-  Place `shutdown_telegram_config.json` next to this script (copy from
-  `shutdown_telegram_config.example.json`), or set `AGY_SHUTDOWN_CONFIG`.
+Configuration:
+  Copy `shutdown_telegram_config.example.json` to `shutdown_telegram_config.json`
+  (or point `AGY_SHUTDOWN_CONFIG` to a custom JSON file, or set `TELEGRAM_BOT_TOKEN`
+  and `TELEGRAM_CHAT_ID` environment variables).
 """
 
 import datetime
@@ -27,6 +29,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -54,9 +57,21 @@ ABORT_PATTERNS = [
 
 def load_config() -> dict:
     if os.path.exists(DEFAULT_CONFIG_PATH):
-        with open(DEFAULT_CONFIG_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(DEFAULT_CONFIG_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
     return {}
+
+
+def is_configured(cfg: dict) -> bool:
+    token = (cfg.get("bot_token") or os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chats = cfg.get("allowed_chat_ids") or ([os.environ["TELEGRAM_CHAT_ID"]] if os.environ.get("TELEGRAM_CHAT_ID") else [])
+    has_telegram = bool(token and token != "YOUR_TELEGRAM_BOT_TOKEN" and chats)
+    has_webhook = bool(cfg.get("archive_urls"))
+    has_dry_run = bool(cfg.get("dry_run")) or os.environ.get("AGY_SHUTDOWN_DRY_RUN") == "1"
+    return has_telegram or has_webhook or has_dry_run
 
 
 def marker_path(conversation_id: str) -> str:
@@ -73,7 +88,7 @@ def is_shutdown_command(cmd: str) -> bool:
 
 
 def sanitize_telegram_text(text: str) -> str:
-    """Convert raw Markdown syntax into clean, chat-friendly plain text for Telegram."""
+    """Convert raw Markdown syntax into readable plain text for Telegram."""
     if not text:
         return ""
     s = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -190,7 +205,7 @@ def send_telegram_direct(cfg: dict, header: str, body: str) -> bool:
     chat_ids = cfg.get("allowed_chat_ids") or []
     if not chat_ids and os.environ.get("TELEGRAM_CHAT_ID"):
         chat_ids = [os.environ["TELEGRAM_CHAT_ID"]]
-    if not bot_token or not chat_ids:
+    if not bot_token or bot_token == "YOUR_TELEGRAM_BOT_TOKEN" or not chat_ids:
         return False
 
     clean_body = sanitize_telegram_text(body)
@@ -256,12 +271,19 @@ def trigger_os_shutdown(delay: int) -> None:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     elif system == "linux":
-        subprocess.Popen(["shutdown", "-h", f"+{max(1, delay // 60)}"])
+        if shutil.which("systemctl"):
+            subprocess.Popen(["systemctl", "poweroff"])
+        else:
+            subprocess.Popen(["shutdown", "-h", f"+{max(1, delay // 60)}"])
     elif system == "darwin":
-        subprocess.Popen(["sudo", "shutdown", "-h", f"+{max(1, delay // 60)}"])
+        subprocess.Popen(["osascript", "-e", 'tell app "System Events" to shut down'])
 
 
 def handle_pre_tool_use(event: dict) -> dict:
+    cfg = load_config()
+    if not is_configured(cfg):
+        return {"decision": "allow"}
+
     tool_call = event.get("toolCall") or {}
     args = tool_call.get("args") or {}
     cmd = str(args.get("CommandLine") or args.get("command") or "")
@@ -320,7 +342,7 @@ def handle_stop(event: dict) -> dict:
     workspaces = event.get("workspacePaths") or state.get("workspacePaths") or []
     ws_label = ", ".join(workspaces) if workspaces else (event.get("cwd") or "General chat")
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    header = f"💻 [{host_label} — Shutdown Report]\n🕒 {ts}\n📁 {ws_label}"
+    header = f"[{host_label} — Shutdown Report]\n{ts}\n{ws_label}"
 
     tg_ok = send_telegram_direct(cfg, header, final_msg)
 

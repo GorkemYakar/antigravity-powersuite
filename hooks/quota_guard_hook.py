@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """Antigravity PreInvocation Quota Guard Hook.
 
-Monitors the active model group's 5-hour and weekly remaining quota via `agy usage --json`
-with adaptive local caching so normal calls add ~10-20ms overhead.
+Reads the active model group's 5-hour and weekly remaining quota via `agy usage --json`
+with adaptive local caching (~10-20ms on cache hit) and injects status or graceful pause
+instructions into the agent's context.
 
-Behavior (graceful only — NEVER hard-terminates or injects errorMessage loops):
+Behavior (non-blocking — never hard-terminates turns):
   - Weekly < QUOTA_GUARD_WARN_WEEKLY_PCT (default: 2):
-      Gracefully pause the current project only (write CHECKPOINT.md, no timer).
+      Instructs the agent to pause at a safe point and write CHECKPOINT.md (no timer).
   - 5-Hour <= QUOTA_GUARD_WARN_5H_PCT (default: 15) while Weekly >= 2:
-      Gracefully pause the current project AND schedule a one-shot resume timer.
+      Instructs the agent to pause, write CHECKPOINT.md, and schedule a one-shot resume timer.
 
 Environment variables:
   - AGY_BIN                     : Path to `agy` executable (auto-detected if omitted)
-  - QUOTA_GUARD_WARN_5H_PCT     : 5-hour warning threshold % (default: 15)
-  - QUOTA_GUARD_WARN_WEEKLY_PCT : Weekly warning threshold % (default: 2)
-  - QUOTA_GUARD_LANG            : Message language: "en" (default) or "tr"
+  - QUOTA_GUARD_WARN_5H_PCT     : 5-hour threshold % (default: 15)
+  - QUOTA_GUARD_WARN_WEEKLY_PCT : Weekly threshold % (default: 2)
+  - QUOTA_GUARD_LANG            : Injected message language: "en" (default) or "tr"
 """
 
 from __future__ import annotations
@@ -41,7 +42,11 @@ def resolve_agy_bin() -> str | None:
         if win_default.exists():
             return str(win_default)
     else:
-        for candidate in (Path.home() / ".local" / "bin" / "agy", Path("/usr/local/bin/agy")):
+        for candidate in (
+            Path.home() / ".local" / "bin" / "agy",
+            Path("/usr/local/bin/agy"),
+            Path("/opt/homebrew/bin/agy"),
+        ):
             if candidate.exists():
                 return str(candidate)
     return None
@@ -51,10 +56,9 @@ WARN_5H_PCT = float(os.environ.get("QUOTA_GUARD_WARN_5H_PCT", "15"))
 WARN_WEEKLY_PCT = float(os.environ.get("QUOTA_GUARD_WARN_WEEKLY_PCT", "2"))
 LANG = os.environ.get("QUOTA_GUARD_LANG", "en").lower().strip()
 
-# Adaptive cache TTL (seconds) based on active group's remaining quota
-TTL_NORMAL = 180   # comfortable margin
-TTL_CAUTION = 60   # approaching warning threshold
-TTL_LOW = 30       # in warning zone
+TTL_NORMAL = 180
+TTL_CAUTION = 60
+TTL_LOW = 30
 
 HOOK_DIR = Path(__file__).resolve().parent
 CACHE_FILE = HOOK_DIR / ".quota_cache.json"
@@ -277,7 +281,7 @@ def build_weekly_msg(group_name: str, pct_wk: float, reset_wk: str, reset_wk_iso
             f"%{WARN_WEEKLY_PCT:g} eşiğinin altına düştü!\n"
             f"- Haftalık Kalan: %{pct_wk:g} (Yenilenme: {reset_wk} | ISO: {reset_wk_iso})\n"
             f"- 5 Saatlik Kalan: %{pct_5h:g} (Yenilenme: {reset_5h})\n"
-            f"TALİMAT: Sadece mevcut projeyi güvenli noktada duraklat. Yeni alt göreve başlama, "
+            f"TALİMAT: Mevcut projeyi güvenli noktada duraklat. Yeni alt göreve başlama, "
             f"yarım kalan dosya düzenlemesini bozuk bırakma, başlattığın geçici arka plan süreçlerini kapat, "
             f"kaldığın yeri `CHECKPOINT.md` dosyasına kaydet ve turu temizce bitir. "
             f"Zamanlayıcı (`schedule`) KURMA. "
@@ -289,8 +293,8 @@ def build_weekly_msg(group_name: str, pct_wk: float, reset_wk: str, reset_wk_iso
         f"- Weekly Remaining: {pct_wk:g}% (Resets: {reset_wk} | ISO: {reset_wk_iso})\n"
         f"- 5-Hour Remaining: {pct_5h:g}% (Resets: {reset_5h})\n"
         f"INSTRUCTION: Gracefully pause the current project at a safe point. Do not start new subtasks, "
-        f"leave no broken partial edits, stop temporary background processes you launched, save current "
-        f"progress to `CHECKPOINT.md`, and end the turn cleanly. Do NOT schedule a timer. "
+        f"leave no broken partial edits, stop temporary background processes you launched, save progress "
+        f"to `CHECKPOINT.md`, and end the turn cleanly. Do NOT schedule a timer. "
         f"(Note: If the user explicitly asked to ignore this warning or asked a quick question/fix, fulfill their request.)"
     )
 

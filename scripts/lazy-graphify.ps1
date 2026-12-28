@@ -1,6 +1,11 @@
-<#
+﻿<#
 .SYNOPSIS
-  Update-proof, resume-capable Autonomous Lazy-Graphify Engine wrapper for Google Antigravity.
+  Optional, resume-capable PowerShell wrapper around Graphify (https://github.com/Graphify-Labs/graphify)
+  for Google Antigravity.
+
+.NOTES
+  This script does NOT bundle or auto-install Graphify. Install Graphify separately:
+    pip install graphifyy   (or: uv tool install graphifyy)
 #>
 [CmdletBinding()]
 param(
@@ -177,11 +182,8 @@ function Resolve-ActiveGraphFile {
 
 $cli = Resolve-GraphifyCommand
 if (-not $cli) {
-    Write-Output "[GRAPHIFY_STATUS] MISSING_CLI -> attempting auto-install (graphifyy)"
-    if (Get-Command uv -ErrorAction SilentlyContinue) { uv tool install --upgrade graphifyy -q }
-    elseif (Get-Command pip -ErrorAction SilentlyContinue) { pip install --upgrade graphifyy -q }
-    $cli = Resolve-GraphifyCommand
-    if (-not $cli) { Write-Error "Graphify CLI could not be found or installed."; exit 1 }
+    Write-Output "[GRAPHIFY_STATUS] NOT_INSTALLED — Graphify CLI is optional. Install it via: pip install graphifyy (or: uv tool install graphifyy). See https://github.com/Graphify-Labs/graphify"
+    exit 0
 }
 
 $resolvedTarget = if ($TargetPath) {
