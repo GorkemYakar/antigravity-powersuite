@@ -131,5 +131,9 @@ pip install graphifyy
 - **[Graphify](https://github.com/Graphify-Labs/graphify)** ([graphify.com](https://graphify.com) · [Docs](https://docs.graphify.com) · PyPI: [`graphifyy`](https://pypi.org/project/graphifyy/)) — The open-source knowledge graph engine wrapped by our optional `lazy-graphify` module. All credit for Graphify's AST extraction, clustering, and query engine belongs to the Graphify authors.
 - **Google Antigravity** — Lifecycle hooks (`PreInvocation`, `PreToolUse`, `Stop`) and native plugin architecture.
 
+## Related Projects
+
+- **[antigravity-telegram-suite](https://github.com/emreturkmencom/antigravity-telegram-suite)** — If you want full two-way Telegram remote control for Antigravity (live chat, model switching, screenshots, auto-accept) beyond our lightweight one-way shutdown report hook.
+
 ## License
 MIT © 2026 GorkemYakar
